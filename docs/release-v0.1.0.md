@@ -8,7 +8,7 @@ Branchweft shows a branch’s final diff next to the work that led to it.
 - Export JSON for your own tooling. No API keys, account, or runtime Python dependencies.
 
 ```sh
-pip install branchweft==0.1.0
+pip install https://github.com/metraflaxtech-png/branchweft/releases/download/v0.1.0/branchweft-0.1.0-py3-none-any.whl
 branchweft --open
 ```
 
