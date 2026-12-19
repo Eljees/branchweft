@@ -60,6 +60,20 @@ def plain(value: object) -> str:
     return "".join(char if char.isprintable() else repr(char)[1:-1] for char in str(value))
 
 
+def emit(text: str, stream) -> None:
+    """Keep Unicode on modern terminals and escape only unavailable characters."""
+    encoding = getattr(stream, "encoding", None)
+    if encoding:
+        try:
+            text.encode(encoding)
+        except UnicodeEncodeError:
+            text = text.replace("→", "->")
+            if encoding.lower() in {"ascii", "us-ascii"}:
+                text = text.replace("·", "|")
+            text = text.encode(encoding, errors="backslashreplace").decode(encoding)
+    print(text, file=stream)
+
+
 def summary(report: dict, *, color: bool, limit: int) -> str:
     def paint(text: str, code: str) -> str:
         return f"\x1b[{code}m{text}\x1b[0m" if color else text
@@ -140,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         if output is not None:
             write_report(output, [report], force=args.force)
     except (AnalysisError, OSError, ValueError) as exc:
-        print(f"branchweft: {plain(exc)}", file=sys.stderr)
+        emit(f"branchweft: {plain(exc)}", sys.stderr)
         return 2
     if args.json:
         print(json.dumps(report, ensure_ascii=True, allow_nan=False))
@@ -149,9 +163,9 @@ def main(argv: list[str] | None = None) -> int:
             args.color == "auto" and sys.stdout.isatty()
             and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
         )
-        print(summary(report, color=color, limit=args.top))
+        emit(summary(report, color=color, limit=args.top), sys.stdout)
         if output is not None:
-            print(f"\nReport: {plain(output.resolve())}")
+            emit(f"\nReport: {plain(output.resolve())}", sys.stdout)
     if args.open and output is not None:
         try:
             opened = webbrowser.open(output.resolve().as_uri())

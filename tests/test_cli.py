@@ -50,6 +50,18 @@ class CLITests(unittest.TestCase):
         self.assertIn("1 history-only", captured.getvalue())
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
 
+    def test_legacy_stdout_keeps_readable_summary(self):
+        data = fixture()
+        data["files"][0]["path"] = "雪.txt"
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        with patch("branchweft.cli.analyze", return_value=data), contextlib.redirect_stdout(stream):
+            self.assertEqual(main(["--no-html"]), 0)
+        stream.flush()
+        output = raw.getvalue().decode("cp1252")
+        self.assertIn("base -> head", output)
+        self.assertIn(r"\u96ea.txt", output)
+
     def test_json_stdout_stays_machine_readable_with_html(self):
         captured = io.StringIO()
         with tempfile.TemporaryDirectory() as temp:
