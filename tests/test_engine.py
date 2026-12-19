@@ -76,6 +76,18 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(truncated["summary"]["net_files"], 1)
         self.assertIn("incomplete", truncated["warnings"][0])
 
+    def test_binary_counts_are_distinct_from_zero_text_changes(self):
+        base = self.commit("base")
+        self.write("blob.bin", b"\x00\x01\x02")
+        self.write("empty.txt", "")
+        self.commit("add binary and empty text files")
+
+        result = analyze(self.repo, base=base)
+        counts = {row["path"]: (row["net"], row["added"], row["deleted"])
+                  for row in result["files"]}
+        self.assertEqual(counts["blob.bin"], (True, None, None))
+        self.assertEqual(counts["empty.txt"], (True, 0, 0))
+
     def test_rename_attributes_simple_source_history(self):
         self.write("old name", "head\n" + "common\n" * 24)
         base = self.commit("base")
