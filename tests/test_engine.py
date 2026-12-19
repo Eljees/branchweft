@@ -122,6 +122,26 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(set(result["commits"][0]["files"]), set(rows))
         self.assertEqual(json.loads(json.dumps(result)), result)
 
+    def test_bare_repository_matches_working_repository(self):
+        self.write("tracked", "one\n")
+        base = self.commit("base")
+        self.git("checkout", "-q", "-b", "topic")
+        self.write("tracked", "one\ntwo\n")
+        self.write("new", "added\n")
+        head = self.commit("update two paths")
+
+        working = analyze(self.repo, base="main", head="topic")
+        with tempfile.TemporaryDirectory() as dest:
+            self.git("clone", "-q", "--bare", ".", dest)
+            bare = analyze(dest, base="main", head="topic")
+
+        self.assertEqual(bare["base"]["sha"], base)
+        self.assertEqual(bare["head"]["sha"], head)
+        self.assertEqual(working["summary"]["net_files"], 2)
+        self.assertEqual(bare["summary"], working["summary"])
+        self.assertEqual([row["sha"] for row in working["commits"]], [head])
+        self.assertEqual(bare["commits"], working["commits"])
+
     def test_first_parent_merge_event(self):
         base = self.commit("base")
         self.git("checkout", "-q", "-b", "side")
