@@ -50,6 +50,27 @@ class CLITests(unittest.TestCase):
         self.assertIn("1 history-only", captured.getvalue())
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
 
+    def test_summary_color_modes(self):
+        cases = [
+            ("auto", True, {"TERM": "xterm"}, True),
+            ("auto", False, {"TERM": "xterm"}, False),
+            ("auto", True, {"NO_COLOR": ""}, False),
+            ("auto", True, {"TERM": "dumb"}, False),
+            ("always", False, {"TERM": "dumb", "NO_COLOR": ""}, True),
+        ]
+        for mode, tty, env, colored in cases:
+            with self.subTest(mode=mode, tty=tty, env=env):
+                captured = io.StringIO()
+                with (
+                    patch("branchweft.cli.analyze", return_value=fixture()),
+                    patch("branchweft.cli.os.environ", env),
+                    patch.object(captured, "isatty", return_value=tty),
+                    contextlib.redirect_stdout(captured),
+                ):
+                    self.assertEqual(main(["--no-html", "--color", mode]), 0)
+                self.assertIn("notes.txt", captured.getvalue())
+                self.assertEqual("\x1b[" in captured.getvalue(), colored)
+
     def test_legacy_stdout_keeps_readable_summary(self):
         data = fixture()
         data["files"][0]["path"] = "雪.txt"
