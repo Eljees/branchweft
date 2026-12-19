@@ -150,6 +150,29 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(result["base"]["sha"], fork)
             self.assertEqual([row["path"] for row in result["files"]], ["ours"])
 
+    def test_detached_head_defaults_to_main_merge_base(self):
+        self.write("shared", "original\n")
+        fork = self.commit("base")
+        self.git("checkout", "-q", "-b", "topic")
+        self.write("ours", "first topic change\n")
+        first = self.commit("first topic commit")
+        self.write("ours", "second topic change\n")
+        tip = self.commit("second topic commit")
+        self.git("checkout", "-q", "main")
+        self.write("theirs", "main change\n")
+        main = self.commit("main work")
+        self.git("checkout", "-q", "--detach", tip)
+
+        result = analyze(self.repo)
+
+        self.assertEqual(result["base"]["sha"], fork)
+        self.assertEqual(result["head"]["sha"], tip)
+        self.assertEqual([row["path"] for row in result["files"]], ["ours"])
+        self.assertEqual([row["sha"] for row in result["commits"]], [first, tip])
+        self.assertEqual(self.git("rev-parse", "HEAD"), tip)
+        self.assertEqual(self.git("rev-parse", "main"), main)
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+
     def test_shallow_boundary_is_not_an_added_event(self):
         self.write("old", "existing\n")
         self.commit("old")
