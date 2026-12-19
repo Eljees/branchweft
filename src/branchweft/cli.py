@@ -1,0 +1,162 @@
+"""Command-line entry point and safe, single-file report export."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+import webbrowser
+from importlib.resources import files
+
+from . import __version__
+from .engine import AnalysisError, analyze
+
+REPORT_MARK = "<!--BRANCHWEFT_REPORT_V1-->"
+DATA_MARK = "<!--BRANCHWEFT_DATA-->"
+
+
+def render_report(reports: list[dict]) -> str:
+    """Render an offline report without treating Git-controlled strings as markup."""
+    template = files("branchweft").joinpath("report.html").read_text(encoding="utf-8")
+    if template.count(DATA_MARK) != 1:
+        raise ValueError("report template is missing its data slot")
+    # The HTML parser can close a script element even when it holds only JSON.
+    data = json.dumps({"reports": reports}, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    data = data.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return template.replace(DATA_MARK, data, 1) + "\n" + REPORT_MARK + "\n"
+
+
+def write_report(path: Path, reports: list[dict], *, force: bool = False) -> None:
+    """Atomically replace a generated report, but protect unrelated files."""
+    path = path.expanduser()
+    if path.is_symlink():
+        raise OSError(f"refusing to replace a symlink: {path}")
+    if path.exists() and not force:
+        with path.open("rb") as old:
+            old.seek(max(0, path.stat().st_size - 128))
+            if not old.read().rstrip().endswith(REPORT_MARK.encode("ascii")):
+                raise OSError(f"{path} already exists and is not a Branchweft report; choose --html or use --force")
+    html = render_report(reports)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False,
+        ) as writer:
+            temp = Path(writer.name)
+            writer.write(html)
+        os.replace(temp, path)
+        temp = None
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
+def plain(value: object) -> str:
+    """Prevent control sequences and invisible Unicode from reaching a terminal."""
+    return "".join(char if char.isprintable() else repr(char)[1:-1] for char in str(value))
+
+
+def summary(report: dict, *, color: bool, limit: int) -> str:
+    def paint(text: str, code: str) -> str:
+        return f"\x1b[{code}m{text}\x1b[0m" if color else text
+
+    nums = report["summary"]
+    base = report.get("base") or {}
+    head = report.get("head") or {}
+    label = lambda ref: plain(ref.get("label") or (ref.get("sha") or "")[:8] or "empty")
+    lines = [
+        f"{paint('BRANCHWEFT', '1;36')}  {plain(report['repo'])}  {label(base)} → {label(head)}",
+        (
+            f"{nums['commits']} commits  ·  {nums['net_files']} files in final diff  ·  "
+            f"{paint(str(nums['history_only']), '1;35')} history-only"
+        ),
+        f"{paint('+' + str(nums['added']), '32')} / {paint('-' + str(nums['deleted']), '31')} text lines in final diff",
+    ]
+    if limit:
+        order = sorted(report["files"], key=lambda f: (bool(f["net"]), -f["touches"], f["path"]))
+        if order:
+            lines.append("")
+        for hit in order[:limit]:
+            path = plain(hit["path"])
+            if hit.get("old_path") and hit.get("old_path") != hit["path"]:
+                path = f"{plain(hit['old_path'])} → {path}"
+            tag = paint("history only", "35") if not hit["net"] else paint(plain(hit["status"]), "36")
+            lines.append(f"  {hit['touches']:>3}  {path}  [{tag}]")
+    lines.extend(f"  Note: {plain(w)}" for w in report.get("warnings", []))
+    return "\n".join(lines)
+
+
+def _bounded_int(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a whole number") from exc
+    if not 1 <= count <= 500:
+        raise argparse.ArgumentTypeError("must be between 1 and 500")
+    return count
+
+
+def _timeout(value: str) -> float:
+    try:
+        duration = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a number") from exc
+    if not math.isfinite(duration) or not 0.2 <= duration <= 30:
+        raise argparse.ArgumentTypeError("must be between 0.2 and 30 seconds")
+    return duration
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="branchweft", description="See the work a Git branch did, not just the diff it left behind.",
+    )
+    parser.add_argument("repo", nargs="?", default=".", help="path to a local Git repository")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--base", help="explicit Git base ref")
+    parser.add_argument("--head", default="HEAD", help="head ref (default: HEAD)")
+    parser.add_argument("--max-commits", type=_bounded_int, default=120, metavar="N", help="history window, 1–500")
+    parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="analysis deadline")
+    parser.add_argument("--top", type=int, default=10, metavar="N", help="terminal file rows, 0 for none")
+    parser.add_argument("--html", type=Path, metavar="PATH", help="HTML output (default: branchweft.html)")
+    parser.add_argument("--no-html", action="store_true", help="print a summary without writing a report")
+    parser.add_argument("--json", action="store_true", help="emit versioned JSON; no HTML unless --html is supplied")
+    parser.add_argument("--open", action="store_true", help="open the completed HTML in your default browser")
+    parser.add_argument("--force", action="store_true", help="replace an existing non-Branchweft output file")
+    parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
+    args = parser.parse_args(argv)
+    if args.top < 0:
+        parser.error("--top must not be negative")
+    if args.no_html and (args.html or args.open):
+        parser.error("--no-html cannot be combined with --html or --open")
+    output = None if args.no_html or (args.json and not (args.html or args.open)) else args.html or Path("branchweft.html")
+    try:
+        report = analyze(
+            args.repo, base=args.base, head=args.head, max_commits=args.max_commits, timeout=args.timeout,
+        )
+        if output is not None:
+            write_report(output, [report], force=args.force)
+    except (AnalysisError, OSError, ValueError) as exc:
+        print(f"branchweft: {plain(exc)}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, ensure_ascii=True, allow_nan=False))
+    else:
+        color = args.color == "always" or (
+            args.color == "auto" and sys.stdout.isatty()
+            and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
+        )
+        print(summary(report, color=color, limit=args.top))
+        if output is not None:
+            print(f"\nReport: {plain(output.resolve())}")
+    if args.open and output is not None:
+        try:
+            opened = webbrowser.open(output.resolve().as_uri())
+        except webbrowser.Error:
+            opened = False
+        if not opened:
+            print("branchweft: report saved; could not launch a browser", file=sys.stderr)
+    return 0

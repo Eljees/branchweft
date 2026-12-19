@@ -1,0 +1,72 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from branchweft.cli import main, render_report, summary, write_report
+
+
+def fixture():
+    return {
+        "schema": 1,
+        "repo": "demo",
+        "base": {"sha": "aa", "label": "base"},
+        "head": {"sha": "bb", "label": "head"},
+        "commits": [{"sha": "bb", "subject": "a </script> & <b> subject", "files": ["notes.txt"]}],
+        "files": [{
+            "path": "notes.txt", "old_path": None, "status": "history-only",
+            "added": 0, "deleted": 0, "touches": 1, "commits": ["bb"], "net": False,
+        }],
+        "summary": {"net_files": 0, "touched_files": 1, "history_only": 1, "commits": 1, "added": 0, "deleted": 0},
+        "warnings": [],
+    }
+
+
+class CLITests(unittest.TestCase):
+    def test_report_does_not_parse_git_text_as_markup(self):
+        report = fixture()
+        rendered = render_report([report])
+        self.assertNotIn("a </script> & <b> subject", rendered)
+        self.assertIn(r"\u003c/script\u003e \u0026 \u003cb\u003e", rendered)
+        self.assertNotIn("<!--BRANCHWEFT_DATA-->", rendered)
+
+    def test_existing_file_requires_force_but_reports_can_refresh(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "report.html"
+            out.write_text("unrelated", encoding="utf-8")
+            with self.assertRaises(OSError):
+                write_report(out, [fixture()])
+            self.assertEqual(out.read_text(encoding="utf-8"), "unrelated")
+            write_report(out, [fixture()], force=True)
+            write_report(out, [fixture()])
+
+    def test_no_html_prints_summary(self):
+        captured = io.StringIO()
+        with patch("branchweft.cli.analyze", return_value=fixture()) as scan, contextlib.redirect_stdout(captured):
+            self.assertEqual(main(["project", "--no-html", "--base", "one", "--head", "two"]), 0)
+        self.assertIn("1 history-only", captured.getvalue())
+        scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
+
+    def test_json_stdout_stays_machine_readable_with_html(self):
+        captured = io.StringIO()
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "output.html"
+            with patch("branchweft.cli.analyze", return_value=fixture()), contextlib.redirect_stdout(captured):
+                self.assertEqual(main(["--json", "--html", str(out)]), 0)
+            self.assertTrue(out.is_file())
+        self.assertEqual(json.loads(captured.getvalue()), fixture())
+
+    def test_summary_escapes_terminal_controls(self):
+        data = fixture()
+        data["files"][0]["path"] = "first\x1b[31m\nsecond"
+        out = summary(data, color=False, limit=1)
+        self.assertIn(r"first\x1b[31m\nsecond", out)
+        self.assertNotIn("\x1b", out)
+
+    def test_bad_timeout_is_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+            main(["--timeout", "nan"])
+        self.assertEqual(exc.exception.code, 2)

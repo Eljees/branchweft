@@ -1,0 +1,174 @@
+"""End-to-end core tests using isolated local repositories."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from branchweft.engine import AnalysisError, analyze
+
+
+@unittest.skipUnless(shutil.which("git"), "requires Git")
+class EngineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = Path(self.temp.name)
+        self.git("init", "-q", "--initial-branch=main")
+        self.git("config", "user.name", "Local Test")
+        self.git("config", "user.email", "local@example.test")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "core.autocrlf", "false")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), *args], check=True,
+                              capture_output=True).stdout.decode().strip()
+
+    def write(self, name, data):
+        path = self.repo / name
+        if isinstance(data, bytes):
+            path.write_bytes(data)
+        else:
+            path.write_text(data, encoding="utf-8", newline="\n")
+
+    def commit(self, subject):
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", subject)
+        return self.git("rev-parse", "HEAD")
+
+    def test_unborn_and_bad_ref(self):
+        result = analyze(self.repo)
+        self.assertEqual(result["files"], [])
+        self.assertIn("no commits", result["warnings"][0])
+        with self.assertRaisesRegex(AnalysisError, "head revision"):
+            analyze(self.repo, head="--help")
+        with self.assertRaisesRegex(AnalysisError, "window"):
+            analyze(self.repo, max_commits=0)
+
+    def test_dirty_files_excluded_and_root_counted(self):
+        self.write("tracked", "one\n")
+        root = self.commit("root")
+        self.write("tracked", "dirty\n")
+        self.git("add", "tracked")
+        self.write("untracked", "not in HEAD\n")
+        result = analyze(self.repo)
+        self.assertEqual(result["base"]["label"], "empty tree")
+        self.assertEqual(result["files"][0]["commits"], [root])
+        self.assertEqual([row["path"] for row in result["files"]], ["tracked"])
+        self.assertEqual(result["summary"]["added"], 1)
+
+    def test_history_only_and_truncation(self):
+        base = self.commit("base")
+        self.write("temporary", "scratch\n")
+        self.write("permanent", "kept\n")
+        first = self.commit("first")
+        (self.repo / "temporary").unlink()
+        second = self.commit("second")
+        result = analyze(self.repo, base=base)
+        by_path = {row["path"]: row for row in result["files"]}
+        self.assertEqual(by_path["temporary"]["status"], "history-only")
+        self.assertEqual(by_path["temporary"]["commits"], [first, second])
+        self.assertEqual([event["sha"] for event in result["commits"]], [first, second])
+        truncated = analyze(self.repo, base=base, max_commits=1)
+        self.assertEqual(truncated["summary"]["history_only"], 0)
+        self.assertEqual(truncated["summary"]["net_files"], 1)
+        self.assertIn("incomplete", truncated["warnings"][0])
+
+    def test_rename_attributes_simple_source_history(self):
+        self.write("old name", "head\n" + "common\n" * 24)
+        base = self.commit("base")
+        self.write("old name", "changed\n" + "common\n" * 24)
+        first = self.commit("edit source")
+        self.git("mv", "old name", "new name")
+        second = self.commit("move")
+        result = analyze(self.repo, base=base)
+        self.assertEqual(len(result["files"]), 1)
+        row = result["files"][0]
+        self.assertEqual((row["status"], row["old_path"], row["path"]), ("renamed", "old name", "new name"))
+        self.assertEqual(row["commits"], [first, second])
+        self.assertEqual(result["commits"][0]["files"], ["new name"])
+        self.assertEqual((row["added"], row["deleted"]), (1, 1))
+
+    def test_rename_source_reuse_does_not_claim_lineage(self):
+        self.write("old", "content\n" * 25)
+        base = self.commit("base")
+        self.git("mv", "old", "new")
+        self.commit("move")
+        self.write("old", "unrelated\n")
+        self.commit("recreate name")
+        (self.repo / "old").unlink()
+        self.commit("remove unrelated file")
+        result = analyze(self.repo, base=base)
+        self.assertEqual(result["summary"]["history_only"], 0)
+        self.assertEqual(result["files"][0]["touches"], 1)
+        self.assertTrue(any("ambiguous" in note for note in result["warnings"]))
+
+    @unittest.skipIf(os.name == "nt", "newlines in filenames are unsupported")
+    def test_net_numstat_and_history_preserve_unusual_paths(self):
+        base = self.commit("base")
+        paths = ["tab\there", "newline\n雪", "c" * 40, "-n", ":"]
+        for path in paths:
+            self.write(path, "ok\n")
+        self.write("binary", b"\x00\x01\x02")
+        self.commit("test subject")
+        result = analyze(self.repo, base=base)
+        rows = {row["path"]: row for row in result["files"]}
+        self.assertEqual(set(paths + ["binary"]), set(rows))
+        self.assertEqual(rows["binary"]["added"], None)
+        self.assertEqual(rows["newline\n雪"]["added"], 1)
+        self.assertEqual(result["commits"][0]["subject"], "test subject")
+        self.assertEqual(set(result["commits"][0]["files"]), set(rows))
+        self.assertEqual(json.loads(json.dumps(result)), result)
+
+    def test_first_parent_merge_event(self):
+        base = self.commit("base")
+        self.git("checkout", "-q", "-b", "side")
+        self.write("from-side", "merge payload\n")
+        side = self.commit("side")
+        self.git("checkout", "-q", "main")
+        self.write("main-file", "main work\n")
+        main = self.commit("main work")
+        self.git("merge", "-q", "--no-ff", "side", "-m", "merge")
+        merge = self.git("rev-parse", "HEAD")
+        result = analyze(self.repo, base=base)
+        self.assertEqual([row["sha"] for row in result["commits"]], [main, merge])
+        self.assertNotIn(side, [row["sha"] for row in result["commits"]])
+        self.assertEqual(result["commits"][-1]["files"], ["from-side"])
+
+    def test_default_branch_merge_base_excludes_main_only_changes(self):
+        fork = self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.write("ours", "branch change\n")
+        self.commit("branch work")
+        self.git("checkout", "-q", "main")
+        self.write("theirs", "main change\n")
+        self.commit("main work")
+        self.git("checkout", "-q", "feature")
+        for result in [analyze(self.repo), analyze(self.repo, base="main")]:
+            self.assertEqual(result["base"]["sha"], fork)
+            self.assertEqual([row["path"] for row in result["files"]], ["ours"])
+
+    def test_shallow_boundary_is_not_an_added_event(self):
+        self.write("old", "existing\n")
+        self.commit("old")
+        self.write("new", "new\n")
+        self.commit("new")
+        dest = self.repo / "clone"
+        self.git("clone", "-q", "--depth=1", self.repo.as_uri(), str(dest))
+        result = analyze(dest)
+        self.assertEqual(result["summary"]["net_files"], 0)
+        self.assertEqual(result["commits"], [])
+        self.assertTrue(any("shallow" in note for note in result["warnings"]))
+
+    def test_timeout_and_invalid_repository(self):
+        self.commit("base")
+        with self.assertRaisesRegex(AnalysisError, "timed out"):
+            analyze(self.repo, timeout=1e-9)
+        with self.assertRaisesRegex(AnalysisError, "No Git repository"):
+            analyze(self.repo / "absent")
+
+
+if __name__ == "__main__":
+    unittest.main()

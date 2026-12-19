@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Branchweft · Git change explorer</title>
+<script>
+try {document.documentElement.dataset.theme=localStorage.getItem('branchweft-theme') || (matchMedia('(prefers-color-scheme: light)').matches?'light':'dark')}catch{}
+</script>
+<style>
+:root{color-scheme:dark;--bg:#11121a;--panel:#191b26;--inset:#141620;--hover:#222534;--line:#303345;--text:#f2f1fb;--muted:#adb1ca;--subtle:#9298b6;--a:#82e7df;--b:#bbadff;--a-fill:#368982;--b-fill:#7664bc;--warn:#ffd087;--shadow:#090a1133}
+:root[data-theme=light]{color-scheme:light;--bg:#f6f7ff;--panel:#fff;--inset:#f4f5fc;--hover:#eceefb;--line:#d9dced;--text:#17192a;--muted:#4e536c;--subtle:#5c627e;--a:#096961;--b:#5540a4;--a-fill:#219b90;--b-fill:#896ee3;--warn:#805000;--shadow:#2a31501a}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:radial-gradient(ellipse at 9% -15%,color-mix(in srgb,var(--b) 13%,transparent),transparent 55%) fixed,var(--bg);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-width:280px}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--a);outline-offset:3px}
+a{color:var(--a)}
+[hidden]{display:none!important}
+.skip{position:absolute;top:6px;left:12px;transform:translateY(-150%);z-index:3;background:var(--panel);padding:10px}
+.skip:focus{transform:none}
+.mono,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.eyebrow{font:600 11px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;text-transform:uppercase;letter-spacing:.13em;color:var(--subtle);margin:0}
+.top{border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 86%,transparent)}
+.top-inner{margin:auto;padding:15px 30px;max-width:1352px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:730;letter-spacing:-.025em}
+.brand svg{width:32px;height:32px;flex:none}
+.top-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center}
+.control{border:1px solid var(--line);border-radius:8px;background:var(--inset);padding:6px 10px}
+.control:hover{background:var(--hover)}
+#repo-pick{max-width:235px}
+main{max-width:1352px;margin:auto;padding:33px 30px 40px}
+.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-bottom:21px}
+h1{font-size:clamp(2rem,5vw,3.45rem);line-height:1.05;letter-spacing:-.06em;margin:7px 0 8px;overflow-wrap:anywhere}
+.intro p:not(.eyebrow){color:var(--muted);margin:0}
+.range{display:flex;gap:7px;align-items:center;color:var(--muted);min-width:0;flex-wrap:wrap}
+.ref{background:var(--inset);border:1px solid var(--line);border-radius:7px;padding:5px 8px;overflow-wrap:anywhere}
+.ref span{color:var(--subtle);margin-left:6px;font-size:11px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 7px 25px var(--shadow)}
+.stat{padding:13px 16px 14px;min-height:92px}
+.metric{display:block;font-size:29px;line-height:1.2;font-weight:690;letter-spacing:-.055em;margin-top:4px;font-variant-numeric:tabular-nums}
+.metric.a{color:var(--a)}.metric.b{color:var(--b)}
+.caption{color:var(--subtle);font-size:12px}
+.panel{min-width:0}
+.timeline{padding:16px 20px;margin-bottom:14px}
+.headline{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+h2{font-size:17px;letter-spacing:-.025em;margin:0;line-height:1.3}
+.lead{color:var(--muted);font-size:13px;margin:2px 0 0}
+.legend{display:flex;gap:14px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+.dot{display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:2px;background:var(--a-fill)}
+.dot.b{background:var(--b-fill)}
+.track{display:flex;overflow-x:auto;align-items:stretch;gap:4px;margin:12px 0 5px;min-height:70px;padding:5px 4px 3px;scrollbar-color:var(--line) var(--inset)}
+.bar{position:relative;display:flex;align-items:center;justify-content:end;flex-direction:column;flex:1 0 20px;max-width:46px;min-height:65px;padding:0 2px;background:none;border:0;border-radius:7px;transition:background 140ms,color 140ms}
+.bar:hover,.bar[aria-pressed=true]{background:var(--hover)}
+.bar[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--b)}
+.stack{width:100%;display:flex;flex-direction:column-reverse;justify-content:start;border-radius:4px;overflow:hidden}
+.segment{display:block;width:100%;background:var(--a-fill)}
+.segment.b{background:var(--b-fill)}
+.bar small{color:var(--subtle);font-size:9px;min-height:16px}
+.chart-footer{display:flex;gap:8px;align-items:center;min-height:30px;overflow-wrap:anywhere}
+#timeline-caption{font-size:12px;color:var(--muted)}
+.clear{padding:3px 7px;font-size:12px}
+.workbench{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px}
+.files,.detail{padding:16px 18px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 8px}
+.filterset{display:flex;gap:3px;background:var(--inset);border:1px solid var(--line);padding:3px;border-radius:8px}
+.chip{border:1px solid transparent;border-radius:6px;background:transparent;padding:4px 8px;color:var(--muted);font-size:12px}
+.chip:hover{background:var(--hover)}
+.chip[aria-pressed=true]{border-color:var(--line);color:var(--text);background:var(--panel)}
+.search{flex:1 1 120px;min-width:0}
+.table-head,.file{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(54px,auto) 46px;gap:9px;padding:7px 8px}
+.table-head{font-size:11px;color:var(--subtle);border-bottom:1px solid var(--line)}
+.list{display:grid;max-height:382px;overflow:auto;scrollbar-color:var(--line) var(--inset)}
+.file{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;text-align:left;font-size:12px;min-height:41px}
+.file:hover,.file[aria-pressed=true]{background:var(--hover)}
+.file[aria-pressed=true]{box-shadow:inset 2px 0 var(--a)}
+.fpath{overflow-wrap:anywhere}
+.kind{color:var(--a);font-size:10px;margin-right:6px}
+.kind.b{color:var(--b)}
+.delta{font-variant-numeric:tabular-nums;white-space:nowrap}
+.add{color:var(--a)}.del{color:var(--b)}
+.count{text-align:right;font-variant-numeric:tabular-nums}
+.detail-path{font-size:16px;font-weight:620;margin:13px 0 4px;overflow-wrap:anywhere}
+.badge{display:inline-block;font:600 10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--a);background:color-mix(in srgb,var(--a) 11%,var(--panel));border-radius:4px;padding:3px 5px;text-transform:uppercase;letter-spacing:.05em}
+.badge.b{color:var(--b);background:color-mix(in srgb,var(--b) 11%,var(--panel))}
+#detail-note{color:var(--muted);overflow-wrap:anywhere}
+.evidence{list-style:none;padding:0;margin:8px 0 0;max-height:265px;overflow:auto}
+.evidence li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.sha{color:var(--a);margin-right:7px}
+.empty{color:var(--muted);background:var(--inset);border:1px dashed var(--line);border-radius:8px;padding:12px;margin:8px 0}
+#warnings{border:1px solid var(--line);background:var(--inset);border-radius:9px;padding:8px 12px;margin:0 0 14px;color:var(--warn);overflow-wrap:anywhere}
+footer{color:var(--subtle);font-size:12px;margin-top:16px}
+footer p{margin:4px 0}
+@media(max-width:860px){.intro{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:715px){.workbench{grid-template-columns:1fr}.top-inner,main{padding-left:15px;padding-right:15px}.top-inner{align-items:flex-start}.timeline,.files,.detail{padding:13px}.filters{gap:5px}}
+@media(max-width:450px){#repo-pick{max-width:130px}.metric{font-size:23px}.stat{padding:10px;min-height:83px}.bar{min-height:58px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to report</a>
+<header class="top"><div class="top-inner"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="17" fill="#151724" stroke="#383953" stroke-width="2"/><path d="M14 20h11c5.5 0 8.5 2 12.5 8l5 8c3 4.5 5 6 8 6" fill="none" stroke="#aa99ff" stroke-width="6" stroke-linecap="round"/><path d="M14 44h11c5.5 0 8.5-2 12.5-8l5-8c3-4.5 5-6 8-6" fill="none" stroke="#151724" stroke-width="11" stroke-linecap="round"/><path d="M14 44h11c5.5 0 8.5-2 12.5-8l5-8c3-4.5 5-6 8-6" fill="none" stroke="#75e8e3" stroke-width="6" stroke-linecap="round"/></svg><span>Branchweft</span></div><div class="top-actions"><select id="repo-pick" class="control" aria-label="Repository" hidden></select><button id="theme" class="control" type="button">Light mode</button></div></div></header>
+<main id="workspace" tabindex="-1">
+<noscript><p class="empty">Enable JavaScript to explore this report. It runs entirely in this file.</p></noscript>
+<p id="fatal" class="empty" hidden></p>
+<div id="report" hidden>
+<div class="intro"><div><p class="eyebrow">Git change explorer</p><h1 id="repo"></h1><p>What landed, and what moved along the way.</p></div><div id="range" class="range mono" aria-label="Comparison range"></div></div>
+<div class="stats" aria-label="Comparison summary">
+<div class="stat"><p class="eyebrow">Final diff</p><strong id="net" class="metric a"></strong><span class="caption">paths changed at head</span></div>
+<div class="stat"><p class="eyebrow">History only</p><strong id="only" class="metric b"></strong><span class="caption">paths absent from final diff</span></div>
+<div class="stat"><p class="eyebrow">Touched paths</p><strong id="touched" class="metric"></strong><span class="caption">seen in scanned commits</span></div>
+<div class="stat"><p class="eyebrow">Commit range</p><strong id="commit-count" class="metric"></strong><span class="caption">first-parent commits scanned</span></div>
+</div>
+<ul id="warnings" hidden></ul>
+<section class="panel timeline" aria-labelledby="timeline-title">
+<div class="headline"><div><h2 id="timeline-title">Commit lane</h2><p class="lead">Select a commit to filter the file explorer.</p></div><div class="legend"><span><i class="dot"></i>In final diff</span><span><i class="dot b"></i>History only</span></div></div>
+<div id="track" class="track" role="group" aria-label="Commit path counts"></div>
+<div class="chart-footer"><span id="timeline-caption"></span><button id="clear-commit" type="button" class="control clear" hidden>Clear commit</button></div>
+</section>
+<div class="workbench">
+<section class="panel files" aria-labelledby="files-title">
+<div class="headline"><div><h2 id="files-title">File explorer</h2><p id="file-count" class="lead" aria-live="polite"></p></div></div>
+<div class="filters"><div id="filters" class="filterset" role="group" aria-label="Filter files by change"><button class="chip" data-filter="all" aria-pressed="true" type="button">All</button><button class="chip" data-filter="net" aria-pressed="false" type="button">Final diff</button><button class="chip" data-filter="history" aria-pressed="false" type="button">History only</button></div><input id="search" class="search control" type="search" aria-label="Filter by file path" placeholder="Filter by path"></div>
+<div class="table-head" aria-hidden="true"><span>Path</span><span>Final lines</span><span class="count">Touches</span></div>
+<div id="file-list" class="list" role="group" aria-label="Matching files"></div>
+<p id="list-empty" class="empty" hidden>No files match. Change the filters or clear the search.</p>
+<button id="more" class="control" type="button" hidden>Show more files</button>
+</section>
+<section id="detail" class="panel detail" aria-labelledby="detail-title">
+<h2 id="detail-title">Path evidence</h2><p class="lead">Final state and the commits that touched it.</p>
+<p id="detail-empty" class="empty">Select a file to inspect its history.</p>
+<div id="detail-inner" hidden><div id="detail-path" class="detail-path mono"></div><span id="detail-badge" class="badge"></span><p id="detail-note"></p><p class="eyebrow">Commit evidence</p><ul id="evidence" class="evidence"></ul></div>
+</section>
+</div>
+<footer><p>Bars show distinct paths per scanned commit, not lines. A history-only path was touched in the scanned history but is absent from the final path list. This does not prove it was reverted.</p><p>First-parent view: merge commits can show net changes against their first parent. This is path-level evidence, not a patch viewer. Reports contain paths and commit subjects; check before sharing.</p></footer>
+</div>
+</main>
+<script type="application/json" id="branchweft-data"><!--BRANCHWEFT_DATA--></script>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const element = (tag, className, value) => {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (value != null) item.textContent = value;
+  return item;
+};
+const button = (className, value) => {
+  const item = element('button', className, value);
+  item.type = 'button';
+  return item;
+};
+const number = value => value == null ? '—' : new Intl.NumberFormat().format(value);
+const short = value => (value || '').slice(0, 8);
+const theme = get('theme');
+function updateThemeLabel() {
+  theme.textContent = document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode';
+}
+theme.addEventListener('click', () => {
+  const value = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = value;
+  try { localStorage.setItem('branchweft-theme', value); } catch {}
+  updateThemeLabel();
+});
+updateThemeLabel();
+const state = {report:null, filter:'all', sha:null, path:null, limit:100, commits:new Map(), net:new Set(), bars:new Map()};
+function fail() {
+  get('fatal').hidden = false;
+  get('fatal').textContent = 'Could not read the embedded report. Regenerate this file with Branchweft.';
+  get('report').hidden = true;
+}
+function range(ends) {
+  const container = get('range');
+  container.replaceChildren();
+  ends.forEach((ref, index) => {
+    if (index) container.append(element('span', '', '→'));
+    const group = element('span', 'ref', ref.label || short(ref.sha));
+    if (ref.label && ref.sha && ref.label !== short(ref.sha) && ref.label !== ref.sha) {
+      const digest = element('span', '', short(ref.sha));
+      digest.title = ref.sha;
+      group.append(digest);
+    }
+    container.append(group);
+  });
+}
+function caption(sha) {
+  const item = state.commits.get(sha);
+  if (!item) {
+    get('timeline-caption').textContent = 'Oldest → newest · bar height = touched paths';
+    return;
+  }
+  const paths = new Set(item.files);
+  const net = [...paths].filter(path => state.net.has(path)).length;
+  get('timeline-caption').textContent = short(item.sha) + ' · ' + (item.subject || '(no subject)') +
+    ' · ' + number(net) + ' in final diff, ' + number(paths.size - net) + ' history only';
+}
+function selectCommit(sha) {
+  state.sha = sha;
+  state.limit = 100;
+  for (const [key, bar] of state.bars) bar.setAttribute('aria-pressed', String(key === sha));
+  get('clear-commit').hidden = !sha;
+  caption(sha);
+  renderList();
+}
+function timeline() {
+  const track = get('track');
+  track.replaceChildren();
+  state.bars.clear();
+  const rows = state.report.commits.map(item => {
+    const paths = [...new Set(item.files)];
+    return {item, total:paths.length, net:paths.filter(path => state.net.has(path)).length};
+  });
+  if (!rows.length) {
+    track.append(element('p','empty','No first-parent commits in this range.'));
+    get('timeline-caption').textContent = '';
+    return;
+  }
+  let maximum = 1;
+  for (const row of rows) maximum = Math.max(maximum, row.total);
+  const fragment = document.createDocumentFragment();
+  rows.forEach(({item, total, net}, index) => {
+    const bar = button('bar');
+    const label = short(item.sha) + ' ' + (item.subject || '(no subject)') + ', ' + number(total) + ' touched paths';
+    bar.setAttribute('aria-label',label);
+    bar.title = label;
+    bar.setAttribute('aria-pressed','false');
+    const stack = element('span','stack');
+    stack.setAttribute('aria-hidden','true');
+    for (const [portion, className] of [[net,'segment'],[total-net,'segment b']]) {
+      if (!portion) continue;
+      const part = element('span',className);
+      part.style.height = Math.max(2, (portion / maximum) * 48) + 'px';
+      stack.append(part);
+    }
+    if (!total) stack.append(element('span','caption','·'));
+    bar.append(stack,element('small','',rows.length <= 20 || index === 0 || index === rows.length - 1 ? index + 1 : ''));
+    bar.addEventListener('pointerenter',() => caption(item.sha));
+    bar.addEventListener('pointerleave',() => caption(state.sha));
+    bar.addEventListener('focus',() => caption(item.sha));
+    bar.addEventListener('blur',() => caption(state.sha));
+    bar.addEventListener('click',() => selectCommit(item.sha === state.sha ? null : item.sha));
+    state.bars.set(item.sha,bar);
+    fragment.append(bar);
+  });
+  track.append(fragment);
+  caption(null);
+}
+const statusNames = {A:'Added',M:'Modified',D:'Deleted',R:'Renamed',C:'Copied',T:'Type changed',U:'Unmerged',X:'Unknown',B:'Broken pair'};
+function detail(file) {
+  get('detail-empty').hidden = Boolean(file);
+  get('detail-inner').hidden = !file;
+  if (!file) return;
+  get('detail-path').textContent = file.path;
+  const badge = get('detail-badge');
+  badge.className = file.net ? 'badge' : 'badge b';
+  badge.textContent = file.net ? 'Final diff' : 'History only';
+  const status = file.status || '';
+  const statusLabel = statusNames[status] || (/^[RC]\d+$/.test(status) ? statusNames[status[0]] : status);
+  const note = file.net ?
+    (statusLabel ? statusLabel + '. ' : '') +
+    (file.added == null || file.deleted == null ? 'Line counts unavailable.' : '+' + number(file.added) + ' / −' + number(file.deleted) + ' lines in the final diff.') :
+    'Touched in the scanned commits, but not listed in the final diff.';
+  get('detail-note').textContent = (file.old_path ? 'Previous path: ' + file.old_path + '. ' : '') + note;
+  const evidence = get('evidence');
+  evidence.replaceChildren();
+  for (const sha of file.commits) {
+    const commit = state.commits.get(sha);
+    const item = element('li');
+    item.append(element('code','sha',short(sha)),element('span','',commit?.subject || '(no subject)'));
+    evidence.append(item);
+  }
+  if (!evidence.children.length) evidence.append(element('li','caption','No matching path touches in the scanned commit range.'));
+}
+function renderList() {
+  const search = get('search').value.trim().toLowerCase();
+  const filtered = state.report.files.filter(file =>
+    (state.filter === 'all' || (state.filter === 'net') === file.net) &&
+    (!state.sha || file.commits.includes(state.sha)) &&
+    (!search || file.path.toLowerCase().includes(search) || (file.old_path || '').toLowerCase().includes(search))
+  );
+  if (!filtered.some(file => file.path === state.path)) state.path = null;
+  const list = get('file-list');
+  list.replaceChildren();
+  get('file-count').textContent = number(filtered.length) + (filtered.length === 1 ? ' matching path' : ' matching paths');
+  const remaining = Math.max(0, filtered.length - state.limit);
+  get('more').hidden = !remaining;
+  get('more').textContent = 'Show ' + Math.min(100,remaining) + ' more';
+  get('list-empty').hidden = Boolean(filtered.length);
+  let selected;
+  const fragment = document.createDocumentFragment();
+  for (const file of filtered.slice(0,state.limit)) {
+    const row = button('file');
+    const path = element('span','fpath mono');
+    path.append(element('span',file.net ? 'kind' : 'kind b',file.net ? (file.status || 'Δ') : '◈'),document.createTextNode(file.path));
+    const delta = element('span','delta');
+    if (file.net && file.added != null && file.deleted != null) {
+      delta.append(element('span','add','+' + number(file.added)),document.createTextNode(' '),element('span','del','−' + number(file.deleted)));
+    } else delta.textContent = '—';
+    row.append(path,delta,element('span','count',number(file.touches)));
+    row.setAttribute('aria-pressed',String(file.path === state.path));
+    row.setAttribute('aria-label',file.path + (file.net ? ', final diff, ' : ', history only, ') + number(file.touches) + ' touches');
+    if (file.path === state.path) selected = row;
+    row.addEventListener('click',() => {
+      if (selected) selected.setAttribute('aria-pressed','false');
+      selected = row;
+      row.setAttribute('aria-pressed','true');
+      state.path = file.path;
+      detail(file);
+      if (matchMedia('(max-width: 715px)').matches) get('detail').scrollIntoView({block:'nearest'});
+    });
+    fragment.append(row);
+  }
+  list.append(fragment);
+  detail(filtered.find(file => file.path === state.path));
+}
+function renderReport(report) {
+  state.report = report;
+  state.filter = 'all';
+  state.sha = state.path = null;
+  state.limit = 100;
+  state.commits = new Map(report.commits.map(item => [item.sha,item]));
+  state.net = new Set(report.files.filter(file => file.net).map(file => file.path));
+  get('repo').textContent = report.repo;
+  get('search').value = '';
+  get('clear-commit').hidden = true;
+  for (const [id,key] of [['net','net_files'],['only','history_only'],['touched','touched_files'],['commit-count','commits']]) {
+    get(id).textContent = number(report.summary[key]);
+  }
+  range([report.base,report.head]);
+  const warnings = get('warnings');
+  warnings.replaceChildren(...report.warnings.map(warning => element('li','',warning)));
+  warnings.hidden = !warnings.children.length;
+  for (const item of get('filters').children) item.setAttribute('aria-pressed',String(item.dataset.filter === 'all'));
+  timeline();
+  renderList();
+  get('report').hidden = false;
+}
+try {
+  const {reports} = JSON.parse(get('branchweft-data').textContent);
+  if (!Array.isArray(reports) || !reports.length || reports.some(report => report.schema !== 1)) throw Error('Unsupported report');
+  const pick = get('repo-pick');
+  reports.forEach((report,index) => {
+    const choice = element('option','',report.repo);
+    choice.value = String(index);
+    pick.append(choice);
+  });
+  pick.hidden = reports.length < 2;
+  pick.addEventListener('change', () => renderReport(reports[Number(pick.value)]));
+  get('clear-commit').addEventListener('click', () => {
+    const previous = state.bars.get(state.sha);
+    selectCommit(null);
+    previous?.focus();
+  });
+  get('search').addEventListener('input', () => {
+    state.limit = 100;
+    renderList();
+  });
+  get('more').addEventListener('click', () => {
+    const at = state.limit;
+    state.limit += 100;
+    renderList();
+    get('file-list').children[at]?.focus();
+  });
+  get('filters').addEventListener('click', ({target}) => {
+    const filter = target.closest('button[data-filter]');
+    if (!filter) return;
+    state.filter = filter.dataset.filter;
+    state.limit = 100;
+    for (const item of get('filters').children) item.setAttribute('aria-pressed',String(item === filter));
+    renderList();
+  });
+  renderReport(reports[0]);
+} catch {
+  fail();
+}
+</script>
+</body>
+</html>
