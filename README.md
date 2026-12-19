@@ -3,12 +3,12 @@
   <a href="https://github.com/metraflaxtech-png/branchweft/actions/workflows/ci.yml"><img alt="Main CI" src="https://github.com/metraflaxtech-png/branchweft/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6657c5"></a>
   <a href="#30-second-quickstart"><img alt="Python 3.10 or newer; Git required" src="https://img.shields.io/badge/Python-3.10%2B-4e527d"></a>
-  <a href="https://github.com/metraflaxtech-png/branchweft/releases/latest"><img alt="GitHub release version" src="https://img.shields.io/github/v/release/metraflaxtech-png/branchweft?color=6657c5"></a>
+  <a href="https://pypi.org/project/branchweft/"><img alt="PyPI release version" src="https://img.shields.io/pypi/v/branchweft?color=6657c5"></a>
   <a href="pyproject.toml"><img alt="Zero Python runtime dependencies" src="https://img.shields.io/badge/Python_runtime_deps-0-1a7970"></a>
   <p><strong>The diff is only half the story.</strong></p>
   <a href="https://metraflaxtech-png.github.io/branchweft/"><img src="assets/hero.svg" alt="Flask's interactive commit lane: 47 final paths and 2 paths seen only in history." width="1200"></a>
   <p><a href="https://metraflaxtech-png.github.io/branchweft/"><strong>Try the Live Interactive Demo</strong></a></p>
-  <p><code>pip install https://github.com/metraflaxtech-png/branchweft/releases/download/v0.1.0/branchweft-0.1.0-py3-none-any.whl</code></p>
+  <p><code>pip install branchweft</code></p>
 </div>
 
 A diff tells you where a branch ended. Branchweft also shows how it got there: what was touched repeatedly, which commits touched each path, and which paths disappeared from the final comparison. Run it on a local Git checkout. It prints a colored summary and writes a single HTML report you can open offline.
@@ -19,14 +19,16 @@ A diff tells you where a branch ended. Branchweft also shows how it got there: w
 
 ## 30-second quickstart
 
-Install the wheel directly from GitHub Releases. You need Python 3.10+ and Git. No config, network calls, or Python runtime dependencies.
+You need Python 3.10+ and Git. No config, network calls, or Python runtime dependencies.
 
 ```sh
-pip install https://github.com/metraflaxtech-png/branchweft/releases/download/v0.1.0/branchweft-0.1.0-py3-none-any.whl
+pip install branchweft
 cd your-repo
 branchweft                 # terminal + branchweft.html
 branchweft --open          # also open the report locally
 ```
+
+Prefer a direct download? Install the [v0.1.0 wheel from GitHub Releases](https://github.com/metraflaxtech-png/branchweft/releases/download/v0.1.0/branchweft-0.1.0-py3-none-any.whl).
 
 A reproducible comparison, a JSON export, or a terminal-only view:
 
@@ -61,7 +63,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install https://github.com/metraflaxtech-png/branchweft/releases/download/v0.1.0/branchweft-0.1.0-py3-none-any.whl
+      - run: python -m pip install branchweft==0.1.0
       - run: branchweft --base "$BASE_SHA" --html branch-report.html
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
