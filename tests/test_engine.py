@@ -182,6 +182,24 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(result["base"]["sha"], fork)
             self.assertEqual([row["path"] for row in result["files"]], ["ours"])
 
+    def test_explicit_refs_with_unrelated_histories_compare_trees_only(self):
+        self.write("base-only", "old contents\n")
+        base = self.commit("first root")
+        self.git("switch", "--orphan", "unrelated")
+        self.write("temporary", "only in the second root\n")
+        self.commit("second root")
+        (self.repo / "temporary").unlink()
+        self.write("head-only", "new contents\n")
+        head = self.commit("replace temporary file")
+
+        result = analyze(self.repo, base=base, head=head)
+
+        self.assertEqual({row["path"]: row["status"] for row in result["files"]},
+                         {"base-only": "deleted", "head-only": "added"})
+        self.assertTrue(any("no merge base" in note.lower() for note in result["warnings"]))
+        self.assertEqual(result["commits"], [])
+        self.assertEqual(result["summary"]["history_only"], 0)
+
     def test_detached_head_defaults_to_main_merge_base(self):
         self.write("shared", "original\n")
         fork = self.commit("base")
