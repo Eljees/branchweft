@@ -92,6 +92,23 @@ class CLITests(unittest.TestCase):
             self.assertTrue(out.is_file())
         self.assertEqual(json.loads(captured.getvalue()), fixture())
 
+    def test_json_stdout_stays_machine_readable_when_browser_fails(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "output.html"
+            with (
+                patch("branchweft.cli.analyze", return_value=fixture()),
+                patch("branchweft.cli.webbrowser.open", return_value=False) as browser_open,
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                self.assertEqual(main(["--json", "--open", "--html", str(out)]), 0)
+            browser_open.assert_called_once_with(out.resolve().as_uri())
+            self.assertTrue(out.is_file())
+        self.assertEqual(json.loads(stdout.getvalue()), fixture())
+        self.assertIn("could not launch a browser", stderr.getvalue())
+
     def test_summary_escapes_terminal_controls(self):
         data = fixture()
         data["files"][0]["path"] = "first\x1b[31m\nsecond"
