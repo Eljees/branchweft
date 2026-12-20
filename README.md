@@ -38,6 +38,14 @@ branchweft --base origin/main --json > review.json
 branchweft --no-html
 ```
 
+With `--json`, stdout contains only versioned JSON. In the example above, the shell creates `review.json` via `>`.
+
+| Command | What happens on disk |
+| --- | --- |
+| `branchweft --json` | Writes no files. |
+| `branchweft --json --html path.html` | Also writes the HTML report to `path.html`. |
+| `branchweft --json --open` | Writes `branchweft.html` and tries to open it in your default browser. |
+
 - **Commit lane:** Click a bar to see what that commit touched. Merge commits are compared with their first parent.
 - **File explorer:** Search a path, filter to the final diff or history-only paths, and select a row to read its commit evidence.
 - **What “history only” means:** The path was touched in the scanned commits but isn't in the final path diff. That can happen when a temporary file is added then removed, or an edit is undone. It doesn't prove why it happened.
