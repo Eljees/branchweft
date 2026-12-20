@@ -13,7 +13,7 @@ try {document.documentElement.dataset.theme=localStorage.getItem('branchweft-the
 :root{color-scheme:dark;--bg:#11121a;--panel:#191b26;--inset:#141620;--hover:#222534;--line:#303345;--text:#f2f1fb;--muted:#adb1ca;--subtle:#9298b6;--a:#82e7df;--b:#bbadff;--a-fill:#368982;--b-fill:#7664bc;--warn:#ffd087;--shadow:#090a1133}
 :root[data-theme=light]{color-scheme:light;--bg:#f6f7ff;--panel:#fff;--inset:#f4f5fc;--hover:#eceefb;--line:#d9dced;--text:#17192a;--muted:#4e536c;--subtle:#5c627e;--a:#096961;--b:#5540a4;--a-fill:#219b90;--b-fill:#896ee3;--warn:#805000;--shadow:#2a31501a}
 *{box-sizing:border-box}
-body{margin:0;color:var(--text);background:radial-gradient(ellipse at 9% -15%,color-mix(in srgb,var(--b) 13%,transparent),transparent 55%) fixed,var(--bg);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-width:280px}
+body{margin:0;color:var(--text);background:radial-gradient(ellipse at 9% -15%,color-mix(in srgb,var(--b) 13%,transparent),transparent 55%) fixed,var(--bg);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 button,input,select{font:inherit;color:inherit}
 button,select{cursor:pointer}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--a);outline-offset:3px}
@@ -132,7 +132,7 @@ footer p{margin:4px 0}
 <section id="detail" class="panel detail" aria-labelledby="detail-title">
 <h2 id="detail-title">Path evidence</h2><p class="lead">Final state and the commits that touched it.</p>
 <p id="detail-empty" class="empty">Select a file to inspect its history.</p>
-<div id="detail-inner" hidden><div id="detail-path" class="detail-path mono"></div><span id="detail-badge" class="badge"></span><p id="detail-note"></p><p class="eyebrow">Commit evidence</p><ul id="evidence" class="evidence"></ul></div>
+<div id="detail-inner" hidden><div id="detail-path" class="detail-path mono"></div><span id="detail-badge" class="badge"></span> <span id="detail-binary" class="badge" hidden>Binary</span><p id="detail-note"></p><p class="eyebrow">Commit evidence</p><ul id="evidence" class="evidence"></ul></div>
 </section>
 </div>
 <footer><p>Bars show distinct paths per scanned commit, not lines. A history-only path was touched in the scanned history but is absent from the final path list. This does not prove it was reverted.</p><p>First-parent view: merge commits can show net changes against their first parent. This is path-level evidence, not a patch viewer. Reports contain paths and commit subjects; check before sharing.</p></footer>
@@ -257,11 +257,13 @@ function detail(file) {
   const badge = get('detail-badge');
   badge.className = file.net ? 'badge' : 'badge b';
   badge.textContent = file.net ? 'Final diff' : 'History only';
+  const binary = file.net && (file.added == null || file.deleted == null);
+  get('detail-binary').hidden = !binary;
   const status = file.status || '';
   const statusLabel = statusNames[status] || (/^[RC]\d+$/.test(status) ? statusNames[status[0]] : status);
   const note = file.net ?
     (statusLabel ? statusLabel + '. ' : '') +
-    (file.added == null || file.deleted == null ? 'Line counts unavailable.' : '+' + number(file.added) + ' / −' + number(file.deleted) + ' lines in the final diff.') :
+    (binary ? 'Line counts unavailable.' : '+' + number(file.added) + ' / −' + number(file.deleted) + ' lines in the final diff.') :
     'Touched in the scanned commits, but not listed in the final diff.';
   get('detail-note').textContent = (file.old_path ? 'Previous path: ' + file.old_path + '. ' : '') + note;
   const evidence = get('evidence');
