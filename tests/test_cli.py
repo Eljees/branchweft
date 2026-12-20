@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -103,3 +104,17 @@ class CLITests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
             main(["--timeout", "nan"])
         self.assertEqual(exc.exception.code, 2)
+
+    def test_demo_matches_the_report_template(self):
+        demo = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r'<script type="application/json" id="branchweft-data">(.*?)</script>', demo, re.S
+        )
+        self.assertIsNotNone(match)
+        reports = json.loads(match.group(1))["reports"]
+        self.assertEqual(len(reports), 3)
+        rendered = render_report(reports)
+        self.assertEqual(rendered.replace("\r\n", "\n"), demo.replace("\r\n", "\n"))
+
