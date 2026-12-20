@@ -33,6 +33,14 @@ class CLITests(unittest.TestCase):
         self.assertIn(r"\u003c/script\u003e \u0026 \u003cb\u003e", rendered)
         self.assertNotIn("<!--BRANCHWEFT_DATA-->", rendered)
 
+    def test_commit_filter_is_cleared_with_escape_only_from_the_timeline(self):
+        rendered = render_report([fixture()])
+        self.assertIn("function clearCommit()", rendered)
+        self.assertIn("get('clear-commit').addEventListener('click', clearCommit)", rendered)
+        self.assertIn("for (const id of ['track','clear-commit'])", rendered)
+        self.assertIn("event.key !== 'Escape'", rendered)
+        self.assertNotIn("document.addEventListener('keydown'", rendered)
+
     def test_existing_file_requires_force_but_reports_can_refresh(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "report.html"

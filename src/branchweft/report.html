@@ -351,11 +351,20 @@ try {
   });
   pick.hidden = reports.length < 2;
   pick.addEventListener('change', () => renderReport(reports[Number(pick.value)]));
-  get('clear-commit').addEventListener('click', () => {
+  function clearCommit() {
+    if (!state.sha) return;
     const previous = state.bars.get(state.sha);
     selectCommit(null);
     previous?.focus();
-  });
+  }
+  get('clear-commit').addEventListener('click', clearCommit);
+  for (const id of ['track','clear-commit']) {
+    get(id).addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !state.sha) return;
+      event.preventDefault();
+      clearCommit();
+    });
+  }
   get('search').addEventListener('input', () => {
     state.limit = 100;
     renderList();
