@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -32,6 +33,14 @@ class CLITests(unittest.TestCase):
         self.assertNotIn("a </script> & <b> subject", rendered)
         self.assertIn(r"\u003c/script\u003e \u0026 \u003cb\u003e", rendered)
         self.assertNotIn("<!--BRANCHWEFT_DATA-->", rendered)
+
+    def test_commit_filter_is_cleared_with_escape_only_from_the_timeline(self):
+        rendered = render_report([fixture()])
+        self.assertIn("function clearCommit()", rendered)
+        self.assertIn("get('clear-commit').addEventListener('click', clearCommit)", rendered)
+        self.assertIn("for (const id of ['track','clear-commit'])", rendered)
+        self.assertIn("event.key !== 'Escape'", rendered)
+        self.assertNotIn("document.addEventListener('keydown'", rendered)
 
     def test_existing_file_requires_force_but_reports_can_refresh(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -92,6 +101,23 @@ class CLITests(unittest.TestCase):
             self.assertTrue(out.is_file())
         self.assertEqual(json.loads(captured.getvalue()), fixture())
 
+    def test_json_stdout_stays_machine_readable_when_browser_fails(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "output.html"
+            with (
+                patch("branchweft.cli.analyze", return_value=fixture()),
+                patch("branchweft.cli.webbrowser.open", return_value=False) as browser_open,
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                self.assertEqual(main(["--json", "--open", "--html", str(out)]), 0)
+            browser_open.assert_called_once_with(out.resolve().as_uri())
+            self.assertTrue(out.is_file())
+        self.assertEqual(json.loads(stdout.getvalue()), fixture())
+        self.assertIn("could not launch a browser", stderr.getvalue())
+
     def test_summary_escapes_terminal_controls(self):
         data = fixture()
         data["files"][0]["path"] = "first\x1b[31m\nsecond"
@@ -103,3 +129,16 @@ class CLITests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
             main(["--timeout", "nan"])
         self.assertEqual(exc.exception.code, 2)
+
+    def test_demo_matches_the_report_template(self):
+        demo = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r'<script type="application/json" id="branchweft-data">(.*?)</script>', demo, re.S
+        )
+        self.assertIsNotNone(match)
+        reports = json.loads(match.group(1))["reports"]
+        self.assertEqual(len(reports), 3)
+        rendered = render_report(reports)
+        self.assertEqual(rendered.replace("\r\n", "\n"), demo.replace("\r\n", "\n"))
